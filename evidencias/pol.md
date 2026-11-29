@@ -182,3 +182,42 @@
 		Web: PHP_SAPI = fpm-fcgi, pdo_mysql OK, DB_USER = portal_admin, ALLOW_LAB_WRITE = 0.
 		http://127.0.0.1/index.php -> 200 y muestra el ranking (Aina, Cris).
 		http://127.0.0.1/resultats.php -> 403.
+
+## Punto 5 · Demostrar que funciona
+
+	Las pruebas se hicieron en el orden del enunciado. Para cada una se anota resultado esperado, obtenido y explicacion. Al terminar, la partida 3 queda con resultat 'B' y el ranking con Cris 4, Aina 3, Dani 1 y Biel 0.
+
+	1. Portal inicial
+		Esperado: tres actividades visibles y clasificacion del torneo 2 con Aina 3 puntos (posicion 1), Cris 1 (posicion 2), Dani 1 (posicion 2) y Biel 0 (posicion 4).
+		Obtenido: se puso la partida 3 a NULL y la web mostro Tarde de juegos, Liga de demostracion y Torneo de damas. La tabla salio Aina 3, Cris 1, Dani 1, Biel 0 con posiciones 1, 2, 2 y 4. La consulta SQL dio los mismos puntos.
+		Explicacion: classificacio() recorre las partides del torneo 2 y solo suma puntos cuando resultat no es NULL. Al dejar la partida 3 pendiente, Cris pierde la victoria que tenia y Aina pasa a liderar. Los empates comparten posicion, por eso Cris y Dani son 2.
+
+	2. Resultado desde SQL
+		Esperado: la partida 3 pasa de pendiente a victoria B y, tras recargar, Cris lidera con 4 puntos sin modificar el PHP.
+		Obtenido: al ejecutar el UPDATE de 03-consultas.sql la partida 3 quedo en B; la web mostro Cris 4, Aina 3, Dani 1 y Biel 0. "git status" estaba limpio antes y despues.
+		Explicacion: los datos estan en MariaDB y la web los lee en cada peticion. El cambio se hace por SQL; el codigo PHP no se toca.
+
+	3. Persistencia
+		Esperado: tras reiniciar MariaDB y FPM, el resultado y el ranking se mantienen.
+		Obtenido: "systemctl restart mariadb php8.3-fpm" dejo ambos servicios active; la partida 3 sigue en B y la web muestra Cris 4, Aina 3, Dani 1 y Biel 0.
+		Explicacion: InnoDB guarda las tablas en /var/lib/mysql, en disco. FPM solo ejecuta PHP; no guarda los datos de la base.
+
+	4. Permisos minimos
+		Esperado: la cuenta web consulta pero no puede hacer UPDATE; la cuenta autorizada de practicas si.
+		Obtenido: con portal_admin@127.0.0.1 desde 127.0.0.1 el UPDATE devolvio ERROR 1142 (42000): UPDATE command denied y la partida sigue en B. Con la cuenta autorizada el UPDATE a A funciono y despues se restauro a B.
+		Explicacion: portal_admin solo tiene GRANT SELECT. Ademas ALLOW_LAB_WRITE=0 bloquea el formulario. Los cambios se hacen con la cuenta autorizada, no con la del portal.
+
+	5. Restricciones
+		Esperado: los cuatro datos invalidos se rechazan con causa identificada.
+		Obtenido: joc_id 99 -> ERROR 1452 (FK); places 0 -> ERROR 4025 (CHECK); alias Aina repetido en la actividad 2 -> ERROR 1062 (UNIQUE); partida con participant_a = participant_b -> ERROR 4025 (CHECK). Los recuentos finales siguen siendo 3, 3, 4, 3 y 6.
+		Explicacion: no se desactivaron restricciones. Cada error viene de la restriccion definida en 01-esquema.sql.
+
+	6. Archivos protegidos
+		Esperado: la URL publica no permite descargar src/funciones.php ni credenciales y resultats.php devuelve 403.
+		Obtenido: /index.php -> 200; /resultats.php -> 403; /src/funciones.php, /sql/01-esquema.sql, /sql/02-datos.sql y /sql/03-consultas.sql -> 404. No aparece DB_PASSWORD en portal/public.
+		Explicacion: el DocumentRoot de Apache es solo portal/public. Las credenciales viven en el pool de FPM, fuera del repositorio y marcadas como <CONTRASENA> en esta evidencia.
+
+	7. Incidencia controlada
+		Esperado: al detener MariaDB la web debe dar 503, los logs deben explicar la causa y al arrancar debe recuperarse.
+		Obtenido: con "systemctl stop mariadb" la respuesta fue HTTP 503 con el mensaje "No se puede consultar la base de datos...". El log de Apache registro SQLSTATE[HY000] [2002] Connection refused y el journal de MariaDB mostro el apagado limpio de InnoDB. Tras "systemctl start mariadb" la web volvio a 200, la partida 3 sigue en B y el ranking es Cris 4, Aina 3, Dani 1 y Biel 0.
+		Explicacion: index.php captura la PDOException, devuelve 503 y escribe el error en el log. Al restaurar el servicio, la siguiente peticion vuelve a conectar y muestra los datos persistentes.
