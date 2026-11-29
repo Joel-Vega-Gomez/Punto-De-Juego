@@ -27,6 +27,7 @@ try {
         <a href="index.php">Inicio</a>
         <a href="index.php#activitats">Actividades</a>
         <a href="index.php#clasificacio">Clasificación</a>
+        <a href="http://127.0.0.1:8080/tornejos/">Torneos (Java)</a>
     </nav>
 
     <main>
