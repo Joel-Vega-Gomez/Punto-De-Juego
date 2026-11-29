@@ -140,7 +140,7 @@
 
 	- Apache cargaba "php_module" en lugar de "proxy_fcgi". Se corrigio con "a2dismod php8.3", "a2enmod proxy_fcgi", "a2enconf php8.3-fpm" y "systemctl restart apache2". Verificado con PHP_SAPI = fpm-fcgi.
 	- La contraseña de root que paso el compañero no funciona con "mariadb -u root -p" (error 1698). El acceso administrativo se hace con "sudo mariadb". No se guarda contraseña en el repositorio.
-	- La base "puntdejoc" y el usuario "portal_admin" ya existen, pero la web sigue mostrando "No se puede consultar la base de datos..." porque PHP-FPM todavia no tiene configuradas las variables DB_HOST, DB_PORT, DB_USER y DB_PASSWORD. Se configura en el punto 4.
+	- La web mostraba "No se puede consultar la base de datos..." porque PHP-FPM no tenia las variables DB_*. Se corrigio en el punto 4 anadiendolas al pool y reiniciando FPM. Ya no aparece.
 	- "git status" fallaba con "fatal: bad object HEAD" por objetos .git vacios. Se reparo apuntando "main" al commit valido y reconstruyendo el indice, sin borrar los archivos nuevos.
 
 ## Explicación individual:
@@ -154,3 +154,31 @@
 	Las restricciones protegen los datos: UNIQUE evita alias repetidos en una misma actividad y numeros de ronda repetidos; CHECK impide plazas o numeros no positivos y que un participante juegue contra si mismo; las FK impiden referencias inexistentes. "resultat" permite NULL porque una partida puede estar pendiente.
 
 	La consulta de clasificacion de SQL sirve para comprobar el calculo, pero la web calcula el ranking en PHP con classificacio(). Las cuatro inserciones invalidas estan comentadas para no alterar los datos: se ejecutaron una por una, se guardo el error y se volvieron a dejar comentadas.
+
+## Punto 4 · Configuración y despliegue
+
+	Cuenta de la aplicacion:
+		Usuario: portal_admin@127.0.0.1.
+		Permisos comprobados desde el cliente SQL con "mariadb -h 127.0.0.1 -u portal_admin -p": solo GRANT SELECT sobre puntdejoc y 6 partides.
+		Contrasena: <CONTRASENA>, propia de este ordenador. No se guarda en el repositorio.
+
+	Publicacion en Apache:
+		DocumentRoot: /home/vboxuser/Documents/projectoAlicia/portal/public.
+		Directorio con "Require all granted" en /etc/apache2/conf-available/puntdejoc-public.conf.
+		El resto del proyecto queda fuera de la carpeta publica: /src/funciones.php y /sql/01-esquema.sql devuelven 404.
+		Se mantiene proxy_fcgi para PHP-FPM 8.3.
+
+	Variables del pool FPM (/etc/php/8.3/fpm/pool.d/www.conf):
+		env[DB_HOST] = 127.0.0.1
+		env[DB_PORT] = 3306
+		env[DB_USER] = portal_admin
+		env[DB_PASSWORD] = <CONTRASENA>
+		env[ALLOW_LAB_WRITE] = 0
+		No basta con export en una terminal: FPM es otro proceso.
+
+	Comprobaciones:
+		apache2ctl configtest y php-fpm8.3 -t: Syntax OK.
+		Reinicio de php8.3-fpm y recarga de apache2.
+		Web: PHP_SAPI = fpm-fcgi, pdo_mysql OK, DB_USER = portal_admin, ALLOW_LAB_WRITE = 0.
+		http://127.0.0.1/index.php -> 200 y muestra el ranking (Aina, Cris).
+		http://127.0.0.1/resultats.php -> 403.
