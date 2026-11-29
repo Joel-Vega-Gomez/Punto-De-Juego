@@ -65,7 +65,7 @@
 		La clasificacion inicial esperada es Aina 3, Cris 1, Dani 1 y Biel 0. Despues del UPDATE: Cris 4, Aina 3, Dani 1 y Biel 0.
 		Al final se dejan cuatro pruebas de restricciones comentadas: FK inexistente, places 0, alias duplicado y partida contra uno mismo. Todas deben fallar y no se desactivan restricciones.
 
-		3.4. Los scripts se probaron en una instancia temporal de MariaDB antes de dejarlos en el repositorio. Todavia no se han ejecutado sobre la base real ni se ha creado el usuario "portal_admin"; eso queda para el siguiente punto.
+		3.4. Los scripts se probaron primero en una instancia temporal y despues en la base real de MariaDB. Se creo el usuario de lectura "portal_admin" con permisos solo SELECT sobre puntdejoc. La cuenta que preparo el esquema fue root (con sudo), distinta de la cuenta de lectura del portal.
 
 		3.5. Comandos usados con los scripts:
 		"mariadb < portal/sql/01-esquema.sql"
@@ -90,7 +90,7 @@
 
 	Base de datos:
 		Nombre: puntdejoc, juego de caracteres utf8mb4.
-		Usuario de la aplicacion: portal_admin (pendiente de crear).
+		Usuario de lectura del portal: portal_admin@127.0.0.1, solo SELECT sobre puntdejoc. El esquema lo preparo root con sudo.
 		Scripts: portal/sql/01-esquema.sql, 02-datos.sql y 03-consultas.sql.
 
 ## Pruebas:
@@ -112,17 +112,35 @@
 		Las cuatro inserciones invalidas deben fallar.
 
 	### Resultado obtenido
-		Los recuentos y las dos clasificaciones coinciden con lo esperado en la instancia temporal de MariaDB.
-		No se han ejecutado todavia sobre la base real, porque faltan la base "puntdejoc" y el usuario "portal_admin".
+		Los recuentos salieron 3, 3, 4, 3 y 6 tambien en la base real.
+		Actividades abiertas: id 1 (Tarde de juegos, Juego de cartas) e id 3 (Torneo de damas, Damas).
+		Participantes del torneo 2: Aina, Biel, Cris y Dani.
+		Partidas pendientes: 3 (Aina-Cris, ronda 2), 4 (Biel-Dani, ronda 2), 5 (Aina-Dani, ronda 3) y 6 (Biel-Cris, ronda 3).
+		Clasificacion inicial: Aina 3, Cris 1, Dani 1 y Biel 0.
+		Tras el UPDATE de la partida 3 a 'B': Cris 4, Aina 3, Dani 1 y Biel 0.
+
+	### Pruebas de restricciones (errores conservados)
+		1. Referencia inexistente (joc_id 99): ERROR 1452 (23000): Cannot add or update a child row: a foreign key constraint fails (puntdejoc.activitats, CONSTRAINT activitats_ibfk_1 FOREIGN KEY (joc_id) REFERENCES jocs (id)).
+		2. Plazas no positivas (places 0): ERROR 4025 (23000): CONSTRAINT CONSTRAINT_1 failed for puntdejoc.activitats.
+		3. Alias duplicado en la actividad 2 (Aina): ERROR 1062 (23000): Duplicate entry '2-Aina' for key 'activitat_id'.
+		4. Partida contra uno mismo (participant_a = participant_b = 1): ERROR 4025 (23000): CONSTRAINT CONSTRAINT_1 failed for puntdejoc.partides.
+		Las cuatro inserciones se rechazaron. No se desactivaron restricciones y los recuentos finales siguen siendo 3, 3, 4, 3 y 6. Las sentencias vuelven a estar comentadas en 03-consultas.sql.
+
+	### Repeticion en una base vacia
+		1. Borrar la base de practicas (DROP DATABASE puntdejoc) o crear una base nueva vacia.
+		2. Ejecutar 01-esquema.sql con la cuenta administrativa.
+		3. Ejecutar 02-datos.sql: los INSERT llevan IDs explicitos, por lo que no se duplican registros.
+		4. Ejecutar 03-consultas.sql para las consultas y las pruebas.
+		El orden importa porque 02 y 03 dependen de las tablas creadas por 01.
 
 	### Conclusion
-		Los tres scripts estan bien escritos y separados por fases. Queda ejecutarlos en la base real y documentar los errores de las cuatro restricciones.
+		Los tres scripts funcionan en MariaDB y estan separados por fases. Las restricciones rechazan los cuatro datos invalidos y el proceso se puede repetir desde cero sin duplicar datos.
 
 ## Incidencias:
 
 	- Apache cargaba "php_module" en lugar de "proxy_fcgi". Se corrigio con "a2dismod php8.3", "a2enmod proxy_fcgi", "a2enconf php8.3-fpm" y "systemctl restart apache2". Verificado con PHP_SAPI = fpm-fcgi.
 	- La contraseña de root que paso el compañero no funciona con "mariadb -u root -p" (error 1698). El acceso administrativo se hace con "sudo mariadb". No se guarda contraseña en el repositorio.
-	- La web muestra "No se puede consultar la base de datos..." porque todavia no existen la base "puntdejoc" ni el usuario "portal_admin". Queda pendiente del siguiente punto.
+	- La base "puntdejoc" y el usuario "portal_admin" ya existen, pero la web sigue mostrando "No se puede consultar la base de datos..." porque PHP-FPM todavia no tiene configuradas las variables DB_HOST, DB_PORT, DB_USER y DB_PASSWORD. Se configura en el punto 4.
 	- "git status" fallaba con "fatal: bad object HEAD" por objetos .git vacios. Se reparo apuntando "main" al commit valido y reconstruyendo el indice, sin borrar los archivos nuevos.
 
 ## Explicación individual:
@@ -135,4 +153,4 @@
 
 	Las restricciones protegen los datos: UNIQUE evita alias repetidos en una misma actividad y numeros de ronda repetidos; CHECK impide plazas o numeros no positivos y que un participante juegue contra si mismo; las FK impiden referencias inexistentes. "resultat" permite NULL porque una partida puede estar pendiente.
 
-	La consulta de clasificacion de SQL sirve para comprobar el calculo, pero la web calcula el ranking en PHP con classificacio(). Las cuatro inserciones invalidas estan comentadas para no alterar los datos: se ejecutan una por una, se guarda el error y se dejan como estaban.
+	La consulta de clasificacion de SQL sirve para comprobar el calculo, pero la web calcula el ranking en PHP con classificacio(). Las cuatro inserciones invalidas estan comentadas para no alterar los datos: se ejecutaron una por una, se guardo el error y se volvieron a dejar comentadas.
